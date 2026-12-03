@@ -4,7 +4,7 @@
 
 Ein interaktiver Web-Prototyp, mit dem Menschen ihre eigenen Reisen erfassen, auf einer Karte ansehen, analysieren und reflektieren können: Kilometer, Zeiten, Verkehrsmittel und grobe CO₂-Schätzungen, ergänzt durch automatisch erzeugte kurze „Geschichten“. Alle Daten bleiben ausschließlich im Browser.
 
-👉 **[Live-Demo ansehen](https://alina-shynkarenko.github.io/Reisedaten-Visualisierung/)**
+👉 **[Live-Demo ansehen](https://alina-shynkarenko.github.io/Interaktive-personalisierte-Reisedaten-Visualisierung/)**
 
 ## Worum es geht
 
