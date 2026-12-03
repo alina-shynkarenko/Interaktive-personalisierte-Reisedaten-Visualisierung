@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title data-i18n="appTitle">Meine Mobilität — Karte & Diagramme</title>
+
+  <link rel="icon" href="data:,">
+
+  <!-- Mapbox GL JS -->
+  <link href="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.css" rel="stylesheet"/>
+  <script src="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.js"></script>
+
+  <!-- Plotly -->
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+
+  <link rel="stylesheet" href="styles.css"/>
+</head>
+<body>
+  <header class="app-header">
+    <h1 data-i18n="headerTitle">Personalisierte Mobilitätsvisualisierung</h1>
+    <p class="subtitle" data-i18n="headerSubtitle">Einzelbenutzer-App: Reisen eingeben, auf der Karte sehen und in Diagrammen analysieren.</p>
+
+    <div class="header-actions">
+      <div class="lang-switch" aria-label="Language switch">
+        <button id="btn-lang-de" class="chip active" data-lang="de">DE</button>
+        <button id="btn-lang-en" class="chip" data-lang="en">EN</button>
+      </div>
+      <button id="theme-toggle" class="chip" aria-label="Theme">
+        <span id="theme-icon">☾</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Intro Modal -->
+  <div id="intro-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="intro-title">
+    <div class="modal-card">
+      <h3 id="intro-title" data-i18n="introTitle">Willkommen!</h3>
+      <p data-i18n="introLead">Schön, dass du hier bist. Dieser Raum gehört ganz dir: Er sammelt deine Wege und formt daraus ein persönliches, sanftes Bild deiner Mobilität.</p>
+      <ol class="intro-steps">
+        <li data-i18n="introStep1">Gib Name, Datum und Dauer <b>(HH:MM)</b> ein.</li>
+        <li data-i18n="introStep2">Wähle Start, optionale Zwischenstopps und Ziel (mit Autovervollständigung).</li>
+        <li data-i18n="introStep3">Wähle für jeden Abschnitt ein Verkehrsmittel.</li>
+        <li data-i18n="introStep4">Speichere – die Route erscheint auf der Karte. Alles bleibt lokal (localStorage).</li>
+      </ol>
+      <p data-i18n="introCharts"></p>
+
+      <div class="modal-actions">
+        <button id="intro-ok" class="primary" data-i18n="introOk">Los geht’s</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAP -->
+  <section id="map-section">
+    <div id="map"></div>
+
+    <!-- Floating: Trip Form (left) -->
+    <div class="floating-panel left" id="trip-form-panel">
+      <h3 data-i18n="newTrip">Neue Reise</h3>
+      <form id="trip-form">
+        <label>
+          <span data-i18n="tripName">Reisetitel</span>
+          <input type="text" id="trip-name" placeholder="z.B. Sommer in Italien" required />
+        </label>
+
+        <div class="two-col">
+          <label>
+            <span data-i18n="tripDate">Datum</span>
+            <input type="date" id="trip-date" required />
+          </label>
+          <label>
+            <span data-i18n="tripDuration">Dauer (HH:MM)</span>
+            <input type="text" id="trip-duration" inputmode="numeric" pattern="^\d{1,2}:\d{2}$" placeholder="06:30" title="HH:MM, напр. 06:30" required  />
+          </label>
+        </div>
+
+        <div class="line-sep"></div>
+
+        <label>
+          <span data-i18n="start">Start (von)</span>
+          <input type="text" id="trip-von" class="place-input" placeholder="Stadt oder Adresse" autocomplete="off" required />
+        </label>
+
+        <div id="zwischenstops-wrapper">
+          <div class="zwischenstops-head">
+            <span data-i18n="stops">Zwischenstopps</span>
+            <button type="button" id="add-stop-btn">+ <span data-i18n="addStop">Stopp hinzufügen</span></button>
+          </div>
+          <div id="zwischenstops"></div>
+        </div>
+
+        <label>
+          <span data-i18n="finish">Ziel (nach)</span>
+          <input type="text" id="trip-nach" class="place-input" placeholder="Stadt oder Adresse" autocomplete="off" required />
+        </label>
+
+        <div class="line-sep"></div>
+
+        <div id="transport-legs">
+          <!-- Transportselektoren mit Emojis werden automatisch erstellt -->
+        </div>
+
+        <div id="edit-actions" class="hidden">
+          <button type="button" id="cancel-edit" class="btn" data-i18n="cancelEdit">Bearbeitung abbrechen</button>
+        </div>
+
+        <button type="submit" class="primary" id="save-trip" data-i18n="saveTrip">Reise speichern</button>
+      </form>
+    </div>
+
+    <!-- Floating: Saved Trips (right) -->
+    <div class="floating-panel right" id="saved-trips-panel">
+      <h3 data-i18n="savedTrips">Gespeicherte Reisen</h3>
+      <ul id="trips-list"></ul>
+      <div id="filters-panel" class="filters-card">
+      
+        <h4 data-i18n="filtersTitle">Kartenfilter</h4>
+
+        <div class="filters-grid">
+          <!-- Zeile 1: Jahr / Monat -->
+          <label>
+            <span data-i18n="filterYear">Jahr</span>
+            <select id="flt-year"><option value=""></option></select>
+          </label>
+          <label>
+            <span data-i18n="filterMonth">Monat</span>
+            <select id="flt-month"><option value=""></option></select>
+          </label>
+
+          <!-- Ряд 2: Zielland / Verkehrsmittel -->
+          <label>
+            <span data-i18n="filterCountry">Zielland</span>
+            <select id="flt-country"><option value=""></option></select>
+          </label>
+          <label>
+            <span data-i18n="filterTransport">Verkehrsmittel</span>
+            <select id="flt-transport"><option value=""></option></select>
+          </label>
+
+          <!-- Zeile 3–4: Checkboxen in einem kompakten Raster -->
+          <div class="checkbox-grid">
+            <label class="checkbox-row">
+              <input type="checkbox" id="flt-over5h"/>
+              <span data-i18n="filterOver5h">Über 5 Stunden</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="flt-under1h"/>
+              <span data-i18n="filterUnder1h">Unter 1 Stunde</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="flt-over100km"/>
+              <span data-i18n="filterOver100km">Über 100 km</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="flt-sameday"/>
+              <span data-i18n="filterSameDay">Am heutigen Kalendertag (alle Jahre)</span>
+            </label>
+          </div>
+
+          <!-- CO2 (Platzhalter) -->
+          <label>
+            <span data-i18n="filterCO2">CO₂ (bald verfügbar)</span>
+            <input type="number" id="flt-co2" placeholder="—" disabled />
+          </label>
+        </div>
+
+        <div class="filters-actions">
+          <button class="btn" id="flt-apply" data-i18n="filtersApply">Anwenden</button>
+          <button class="btn" id="flt-clear" data-i18n="filtersClear">Zurücksetzen</button>
+        </div>
+
+        <div class="filters-meta" id="flt-result" data-i18n="filtersResults">—</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CHARTS -->
+  <div class="charts-header">
+  <h2 data-i18n="statsByMonth">Monatsstatistik</h2>
+    <div class="filters" style="display:flex;gap:8px;align-items:end;">
+      <label><span data-i18n="year">Jahr(e)</span>:
+      <select id="year-filter" multiple size="4"></select>
+      </label>
+      <button class="btn btn-xs" id="years-all" data-i18n="yearsAll">Alle Jahre</button>
+      <button class="btn btn-xs" id="years-clear" data-i18n="yearsClear">Leeren</button>
+
+      <button class="btn btn-xs" id="charts-expand-all" data-i18n="expandAll">Alle aufklappen</button>
+      <button class="btn btn-xs" id="charts-collapse-all" data-i18n="collapseAll">Alle zuklappen</button>
+    </div>
+  </div>
+
+
+    <div class="charts-grid">
+      <div class="chart-card collapsible" data-chart="km-month">
+        <div class="card-head">
+          <h4 data-i18n="kmByMonth">Kilometer pro Monat</h4>
+          <div class="card-tools">
+            <button class="btn btn-xs btn-insight" data-target="km-story" data-i18n="insights">Einblicke</button>
+            <button class="btn btn-xs btn-toggle" aria-expanded="true" data-i18n="collapse">Zuklappen</button>
+          </div>
+        </div>
+        <div class="card-body">
+          <div id="km-by-month"></div>
+          <div id="km-story" class="story hidden"></div>
+        </div>
+      </div>
+
+      <div class="chart-card collapsible" data-chart="hours-month">
+        <div class="card-head">
+          <h4 data-i18n="hoursByMonth">Reisedauer (Std) pro Monat</h4>
+          <div class="card-tools">
+            <button class="btn btn-xs btn-insight" data-target="hours-story" data-i18n="insights">Einblicke</button>
+            <button class="btn btn-xs btn-toggle" aria-expanded="true" data-i18n="collapse">Zuklappen</button>
+          </div>
+        </div>
+        <div class="card-body">
+          <div id="hours-by-month"></div>
+          <div id="hours-story" class="story hidden"></div>
+        </div>
+      </div>
+
+
+      <!-- Pie: Verteilung nach Verkehrsmittel -->
+      <div class="chart-card collapsible" data-chart="pie">
+        <div class="card-head">
+          <h4 data-i18n="pieByTransport">Verteilung nach Verkehrsmittel</h4>
+          <div class="card-tools">
+            <label class="inline">
+              <span data-i18n="metric">Metrik</span>
+              <select id="pie-metric">
+                <option value="km" data-i18n="metricKm">Kilometer</option>
+                <option value="co2" data-i18n="metricCo2">CO₂</option>
+              </select>
+            </label>
+            <button class="btn btn-xs btn-insight" data-target="pie-story" data-i18n="insights">Einblicke</button>
+            <button class="btn btn-xs btn-toggle" aria-expanded="true" data-i18n="collapse">Zuklappen</button>
+          </div>
+        </div>
+        <div class="card-body">
+          <div id="pie-by-transport"></div>
+          <div id="pie-story" class="story hidden"></div>
+        </div>
+      </div>
+
+      <!-- Bars: Vergleich pro Verkehrsmittel (km/CO2) -->
+      <div class="chart-card collapsible" data-chart="bar">
+        <div class="card-head">
+          <h4 data-i18n="barTransport">Vergleich pro Verkehrsmittel</h4>
+          <div class="card-tools">
+            <label class="inline">
+              <span data-i18n="metric">Metrik</span>
+              <select id="bar-metric">
+                <option value="km" data-i18n="metricKm">Kilometer</option>
+                <option value="co2" data-i18n="metricCo2">CO₂</option>
+              </select>
+            </label>
+            <button class="btn btn-xs btn-insight" data-target="bar-story" data-i18n="insights">Einblicke</button>
+            <button class="btn btn-xs btn-toggle" aria-expanded="true" data-i18n="collapse">Zuklappen</button>
+          </div>
+        </div>
+        <div class="card-body">
+          <div id="bar-transport"></div>
+          <div id="bar-story" class="story hidden"></div>
+        </div>
+      </div>
+
+      <!-- Line: Trend der Gesamtdistanz über die Zeit -->
+      <div class="chart-card collapsible" data-chart="line">
+        <div class="card-head">
+          <h4 data-i18n="lineTrend">Trend der Gesamtdistanz über die Zeit</h4>
+          <div class="card-tools">
+            <button class="btn btn-xs btn-insight" data-target="line-story" data-i18n="insights">Einblicke</button>
+            <button class="btn btn-xs btn-toggle" aria-expanded="true" data-i18n="collapse">Zuklappen</button>
+          </div>
+        </div>
+        <div class="card-body">
+          <div id="line-trend"></div>
+          <div id="line-story" class="story hidden"></div>
+        </div>
+      </div>
+
+      <!-- Histogramm: Verteilung der Reisedauer -->
+      <div class="chart-card collapsible" data-chart="hist">
+        <div class="card-head">
+          <h4 data-i18n="histDuration">Verteilung der Reisedauer</h4>
+          <div class="card-tools">
+            <button class="btn btn-xs btn-insight" data-target="hist-story" data-i18n="insights">Einblicke</button>
+            <button class="btn btn-xs btn-toggle" aria-expanded="true" data-i18n="collapse">Zuklappen</button>
+          </div>
+        </div>
+        <div class="card-body">
+          <div id="hist-duration"></div>
+          <div id="hist-story" class="story hidden"></div>
+        </div>
+      </div>
+
+      <!-- Heatmap: Öko-Intensität (realisiert) – CO₂/km je Verkehrsmittel -->
+      <div class="chart-card collapsible" data-chart="heat">
+        <div class="card-head">
+          <h4 data-i18n="heatEco">Öko-Intensität (CO₂/km)</h4>
+          <div class="card-tools">
+            <button class="btn btn-xs btn-insight" data-target="heat-story" data-i18n="insights">Einblicke</button>
+            <button class="btn btn-xs btn-toggle" aria-expanded="true" data-i18n="collapse">Zuklappen</button>
+          </div>
+        </div>
+        <div class="card-body">
+          <div id="heat-eco"></div>
+          <div id="heat-story" class="story hidden"></div>
+        </div>
+      </div>
+
+      <!-- Radar: Profil eines Verkehrsmittels -->
+      <div class="chart-card collapsible" data-chart="radar">
+        <div class="card-head">
+          <h4 data-i18n="radarTitle">Profil nach Metriken</h4>
+          <div class="card-tools">
+            <label class="inline">
+              <span data-i18n="transport">Verkehrsmittel</span>
+              <select id="radar-transport"></select>
+            </label>
+            <button class="btn btn-xs btn-insight" data-target="radar-story" data-i18n="insights">Einblicke</button>
+            <button class="btn btn-xs btn-toggle" aria-expanded="true" data-i18n="collapse">Zuklappen</button>
+          </div>
+        </div>
+        <div class="card-body">
+          <div id="radar-one"></div>
+          <div id="radar-story" class="story hidden"></div>
+        </div>
+      </div>
+
+    </div>
+
+      <!-- SUMMARY CARD -->
+  <div class="chart-card collapsible summary-card">
+    <div class="card-head">
+      <h4 data-i18n="summaryTitle">Dein Zeitraum auf einen Blick</h4>
+      <div class="card-tools">
+        <button class="btn btn-xs btn-toggle" aria-expanded="true" data-i18n="collapse">Zuklappen</button>
+      </div>
+    </div>
+    <div class="card-body">
+      <div id="summary-text" class="story"></div>
+    </div>
+  </div>
+
+  </section>
+
+  <footer class="app-footer">
+    <small data-i18n="footerNote">Lokal — Daten bleiben im Browser (localStorage).</small>
+  </footer>
+
+  <script>
+    // FÜGE DEINEN MAPBOX-TOKEN UNTEN EIN:
+    window.MAPBOX_TOKEN = "pk.eyJ1IjoiYWx5YTEzIiwiYSI6ImNtZHhjbzR2ZDBsNngycnNjeHlrd2tvajIifQ.ZrKTQw1Fjs6_Ey9ewBT8gQ";
+  </script>
+<script src="i18n.js"></script>
+<script src="storage.js"></script>
+<script src="charts.js"></script>
+<script src="insights.js"></script>
+<script src="map.js"></script>
+<script src="main.js"></script>
+</body>
+</html>
